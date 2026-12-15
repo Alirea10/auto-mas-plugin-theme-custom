@@ -6,6 +6,7 @@ type Input = Record<string, unknown>
 type Handler = (input: Input) => unknown
 type Field = {
   key: string; label: string; kind?: string; hint?: string; upload?: string; accept?: string; maxBytes?: number
+  min?: number; max?: number
 }
 type Component = { type: 'form'; title: string; action: string; submitLabel: string; initial: Input; fields: Field[] }
 type ThemeManifest = {
@@ -265,11 +266,11 @@ export default {
           { key: 'clearPortrait', label: '移除竖屏背景', kind: 'boolean' },
           { key: 'primary', label: '主题色', kind: 'color', hint: '按钮、选中项、焦点和侧栏当前项的颜色。过亮或过暗时会按浅色、深色模式自动调整到可读。留空使用默认配色。' },
           { key: 'tint', label: '整体色调跟随主题色', kind: 'boolean', hint: '开启后，背景、卡片、边框和侧栏也带上主题色的色相。关闭则只改强调色。' },
-          { key: 'blur', label: '背景模糊', kind: 'number', hint: '0 至 32 像素。' },
-          { key: 'dim', label: '背景遮罩', kind: 'number', hint: '0 至 100。数值越大，背景越淡、文字越清晰。留空使用默认强度。' },
-          { key: 'volume', label: '视频音量', kind: 'number', hint: '0 至 100，仅对视频背景有效。留空或 0 为静音。浏览器要求先与页面交互，打开页面后首次点击或按键时才会开始出声。' },
-          { key: 'cardBlur', label: '卡片磨砂', kind: 'number', hint: '0 至 32 像素。让卡片透出模糊后的背景。' },
-          { key: 'cardOpacity', label: '卡片不透明度', kind: 'number', hint: '0 至 100。留空时卡片不透明。' },
+          { key: 'blur', label: '背景模糊', kind: 'number', min: 0, max: 32, hint: '0 至 32 像素。' },
+          { key: 'dim', label: '背景遮罩', kind: 'number', min: 0, max: 100, hint: '0 至 100。数值越大，背景越淡、文字越清晰。留空使用默认强度。' },
+          { key: 'volume', label: '视频音量', kind: 'number', min: 0, max: 100, hint: '0 至 100，仅对视频背景有效。留空或 0 为静音。浏览器要求先与页面交互，打开页面后首次点击或按键时才会开始出声。' },
+          { key: 'cardBlur', label: '卡片磨砂', kind: 'number', min: 0, max: 32, hint: '0 至 32 像素。让卡片透出模糊后的背景。' },
+          { key: 'cardOpacity', label: '卡片不透明度', kind: 'number', min: 0, max: 100, hint: '0 至 100。留空时卡片不透明。' },
         ]
       },
     }
