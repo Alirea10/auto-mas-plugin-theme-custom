@@ -37,6 +37,7 @@ type Settings = {
   background?: Media
   portrait?: Media
   primary?: string
+  tint?: boolean
   blur?: number
   dim?: number
   volume?: number
@@ -59,13 +60,81 @@ function optionalNumber(value: unknown, label: string, max: number) {
   return value
 }
 
+type Rgb = [number, number, number]
+// The console's built-in neutral colors. A custom accent keeps their lightness and replaces their hue.
+const neutrals = {
+  light: { background: '#f4f6fb', surface: '#ffffff', text: '#17233c', muted: '#5e6c84', border: '#e2e7f0',
+    sidebar: '#101a32', 'sidebar-text': '#bfcae0', console: '#16213a', 'console-text': '#e1e9fb' },
+  dark: { background: '#121827', surface: '#1b2436', text: '#ebf0fc', muted: '#a6b4cc', border: '#35415a',
+    sidebar: '#0e1524', 'sidebar-text': '#bfcce4', console: '#101827', 'console-text': '#e1e9fb' },
+} as const
+
+function toRgb(hex: string): Rgb {
+  return [1, 3, 5].map(start => Number.parseInt(hex.slice(start, start + 2), 16)) as Rgb
+}
+function toHex(rgb: Rgb) {
+  return `#${rgb.map(channel => Math.round(Math.min(255, Math.max(0, channel))).toString(16).padStart(2, '0')).join('')}`
+}
+function toHsl([r, g, b]: Rgb): Rgb {
+  const [red, green, blue] = [r / 255, g / 255, b / 255]
+  const max = Math.max(red, green, blue), min = Math.min(red, green, blue), delta = max - min
+  const lightness = (max + min) / 2
+  if (!delta) return [0, 0, lightness]
+  const hue = max === red ? ((green - blue) / delta) % 6 : max === green ? (blue - red) / delta + 2 : (red - green) / delta + 4
+  return [(hue * 60 + 360) % 360, delta / (1 - Math.abs(2 * lightness - 1)), lightness]
+}
+function fromHsl([hue, saturation, lightness]: Rgb): Rgb {
+  const chroma = (1 - Math.abs(2 * lightness - 1)) * saturation
+  const second = chroma * (1 - Math.abs((hue / 60) % 2 - 1)), base = lightness - chroma / 2
+  const [r, g, b] = hue < 60 ? [chroma, second, 0] : hue < 120 ? [second, chroma, 0] : hue < 180 ? [0, chroma, second]
+    : hue < 240 ? [0, second, chroma] : hue < 300 ? [second, 0, chroma] : [chroma, 0, second]
+  return [(r + base) * 255, (g + base) * 255, (b + base) * 255]
+}
+function luminance(rgb: Rgb) {
+  const [r, g, b] = rgb.map(channel => {
+    const value = channel / 255
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
+  })
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+function contrast(first: Rgb, second: Rgb) {
+  const [high, low] = [luminance(first), luminance(second)].sort((a, b) => b - a)
+  return (high + 0.05) / (low + 0.05)
+}
+function mix(first: Rgb, second: Rgb, share: number): Rgb {
+  return first.map((channel, index) => channel * share + second[index] * (1 - share)) as Rgb
+}
+
+/**
+ * One accent color becomes a whole palette. The accent is nudged lighter or darker until it reads on the mode's
+ * surface, the focus ring and the active sidebar item follow it, and with `tint` the neutral colors take its hue.
+ */
+function paletteFor(primary: string, mode: 'light' | 'dark', tint: boolean): Record<string, string> {
+  const [hue, saturation] = toHsl(toRgb(primary))
+  const palette: Record<string, string> = {}
+  for (const [token, color] of Object.entries(neutrals[mode])) {
+    const [, neutralSaturation, lightness] = toHsl(toRgb(color))
+    palette[token] = tint ? toHex(fromHsl([hue, Math.min(neutralSaturation, saturation) * 0.7, lightness])) : color
+  }
+  const surface = toRgb(palette.surface)
+  let [, , lightness] = toHsl(toRgb(primary))
+  let accent = toRgb(primary)
+  for (let step = 0; step < 40 && contrast(accent, surface) < 3.2; step++) {
+    lightness = Math.min(1, Math.max(0, lightness + (mode === 'dark' ? 0.02 : -0.02)))
+    accent = fromHsl([hue, saturation, lightness])
+  }
+  palette.primary = palette.focus = toHex(accent)
+  palette['sidebar-active'] = toHex(mix(accent, toRgb(palette.sidebar), 0.26))
+  return tint ? palette : { primary: palette.primary, focus: palette.focus, 'sidebar-active': palette['sidebar-active'] }
+}
+
 function manifestFor(settings: Settings): ThemeManifest {
-  const { background, portrait, primary, blur, dim, volume, cardBlur, cardOpacity } = settings
+  const { background, portrait, primary, tint = true, blur, dim, volume, cardBlur, cardOpacity } = settings
   const surface = cardBlur === undefined && cardOpacity === undefined ? undefined
     : { ...(cardBlur === undefined ? {} : { blur: cardBlur }), ...(cardOpacity === undefined ? {} : { opacity: cardOpacity / 100 }) }
   return {
     schemaVersion: 1, id: themeId, label: '自定义',
-    ...(primary ? { palettes: { light: { primary }, dark: { primary } } } : {}),
+    ...(primary ? { palettes: { light: paletteFor(primary, 'light', tint), dark: paletteFor(primary, 'dark', tint) } } : {}),
     ...(background ? { assets: { 'background.workspace': background.file } } : {}),
     ...(portrait ? { portraitBackground: portrait.file } : {}),
     ...(blur === undefined && dim === undefined && !volume ? {} : {
@@ -153,6 +222,7 @@ export default {
       if (primary && !/^#[0-9a-f]{6}$/iu.test(primary)) throw new Error('主题色须使用 #RRGGBB 格式')
       const next: Settings = {
         ...(primary ? { primary: primary.toLowerCase() } : {}),
+        tint: input.tint !== false,
         blur: optionalNumber(input.blur, '背景模糊', 32),
         dim: optionalNumber(input.dim, '背景遮罩', 100),
         volume: optionalNumber(input.volume, '视频音量', 100),
@@ -182,8 +252,8 @@ export default {
     const form: Component = {
       type: 'form', title: '自定义主题', action: 'theme-custom.save', submitLabel: '保存并应用',
       get initial() {
-        const { primary = '', blur, dim, volume, cardBlur, cardOpacity } = settings
-        return { primary, blur, dim, volume, cardBlur, cardOpacity, clearBackground: false, clearPortrait: false }
+        const { primary = '', tint = true, blur, dim, volume, cardBlur, cardOpacity } = settings
+        return { primary, tint, blur, dim, volume, cardBlur, cardOpacity, clearBackground: false, clearPortrait: false }
       },
       get fields(): Field[] {
         const media = { kind: 'upload', upload: 'theme-custom.upload', accept, maxBytes }
@@ -193,7 +263,8 @@ export default {
           { key: 'clearBackground', label: '移除背景', kind: 'boolean' },
           { key: 'portrait', label: '竖屏背景', ...media, hint: `${current('portrait')}可选，窗口高度大于宽度时使用。` },
           { key: 'clearPortrait', label: '移除竖屏背景', kind: 'boolean' },
-          { key: 'primary', label: '主题色', kind: 'color', hint: '按钮、选中项和强调色。留空使用默认配色。' },
+          { key: 'primary', label: '主题色', kind: 'color', hint: '按钮、选中项、焦点和侧栏当前项的颜色。过亮或过暗时会按浅色、深色模式自动调整到可读。留空使用默认配色。' },
+          { key: 'tint', label: '整体色调跟随主题色', kind: 'boolean', hint: '开启后，背景、卡片、边框和侧栏也带上主题色的色相。关闭则只改强调色。' },
           { key: 'blur', label: '背景模糊', kind: 'number', hint: '0 至 32 像素。' },
           { key: 'dim', label: '背景遮罩', kind: 'number', hint: '0 至 100。数值越大，背景越淡、文字越清晰。留空使用默认强度。' },
           { key: 'volume', label: '视频音量', kind: 'number', hint: '0 至 100，仅对视频背景有效。留空或 0 为静音。浏览器要求先与页面交互，打开页面后首次点击或按键时才会开始出声。' },
