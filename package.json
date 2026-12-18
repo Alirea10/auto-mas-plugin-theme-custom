@@ -4,7 +4,7 @@
     "type": "git",
     "url": "git+https://github.com/Alirea10/auto-mas-plugin-theme-custom.git"
   },
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "上传图片或视频作为工作区背景，并自定义主题色与模糊效果",
   "type": "module",
   "main": "./dist/index.js",
